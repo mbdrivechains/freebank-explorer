@@ -19,6 +19,7 @@ export interface DifficultyAdjustment {
   timeOffset: number;            // (Testnet) Time since last block (cap @ 20min) in ms
   expectedBlocks: number;         // Block count
   asert?: AsertInfo | null;      // easynet: above the ASERT anchor, the per-block difficulty (the fields above are then moot)
+  retarget?: Retarget288Info | null; // easynet: from the 288-block rule's height, its next retarget (the same)
 }
 
 // easynet: ASERT (aserti3-2d, as in ABC and eCash; ecash-com/bitcoin PR #2). Above the anchor height every block's
@@ -38,6 +39,48 @@ export interface AsertInfo {
   scheduleOffset: number;    // seconds; > 0: the chain is behind its 10-minute schedule (difficulty falls), < 0: ahead
   timeAvg: number;           // ms, average block time over the last timeAvgBlocks blocks
   timeAvgBlocks: number;
+  endHeight: number;         // the first block no longer under ASERT (the 288-block rule's height); 0 = ASERT never ends
+}
+
+// easynet-3.2 (D-2026-10-27-1, Michael: "lets apply same daa there too"): from RETARGET288_HEIGHT (the node's
+// EcashHeight, 4032; ASERT ends there, EcashAsertEndHeight) eCash mainnet's 288-block retarget (ecash-com/bitcoin
+// 5bd8690) replaces ASERT. Only a block at a multiple of 288 can change the difficulty. The block at the rule's height
+// (4032 = 14 x 288) carries RETARGET288_FORK_BITS whatever came before; each later retarget block gets
+//   target = old target * (6T + measured) / 7T,   T = 288 x 600 s,
+// where measured runs from the previous window's last block to this window's last (the first window starts at the fork
+// block itself, 287 intervals) and is clamped to T/4 .. 4T, so a step moves the difficulty at most +12% or -30%. The old
+// target is the window's first block's (enforce_BIP94). No 20-minute rule. Computed as pow.cpp does
+// (GetNextWorkRequired, CalculateNextWorkRequired), so the figures equal the node's.
+export const RETARGET_INTERVAL = 288;
+export const RETARGET_TIMESPAN = RETARGET_INTERVAL * 600;
+
+export interface Retarget288Rule {
+  height: number;            // the rule's first block (the fork block)
+  forkBits: number;          // the bits that block must carry
+  powLimitBits: number;
+}
+
+/** A block's timestamp and bits by height, on the chain being extended. */
+export type HeaderAt = (height: number) => { time: number, bits: number } | undefined;
+
+export interface Retarget288Info {
+  height: number;                 // the rule's first block
+  tipDifficulty: number;
+  nextBits: number;               // what the next block needs: exact
+  nextDifficulty: number;
+  nextChange: number;             // percent, next vs tip (0 except at a retarget)
+  retargetHeight: number;         // the next block that can change the difficulty
+  remainingBlocks: number;        // blocks to mine up to and including it
+  windowStart: number | null;     // the block that retarget measures from; null: it is the fork block (a fixed difficulty)
+  windowIntervals: number;        // the intervals it measures (287 in the first window, 288 after)
+  minedIntervals: number;         // how many of them are mined
+  elapsed: number | null;         // seconds from the window's start to the tip
+  projectedChange: number | null; // percent: that retarget's change if blocks keep the window's pace (exact once it is next)
+  previousRetargetHeight: number | null;
+  previousChange: number | null;  // percent, at the previous retarget (or the fork block)
+  estimatedRetargetTime: number;  // ms, at the window's pace
+  timeAvg: number;                // ms, average block time over the last timeAvgBlocks blocks
+  timeAvgBlocks: number;
 }
 
 export interface AsertAnchor {
@@ -56,8 +99,9 @@ export interface AsertBlock {
   interval: number | null;   // seconds since its parent's timestamp (can be negative: timestamps need not rise)
   bits: number;
   difficulty: number;
-  expectedBits: number | null;   // above the anchor: the bits ASERT gives this block
-  scheduleOffset: number | null; // above the anchor: seconds behind (> 0) or ahead (< 0) of the 10-minute schedule
+  expectedBits: number | null;   // above the anchor: the bits ASERT (or, from its height, the 288-block rule) gives this block
+  scheduleOffset: number | null; // under ASERT: seconds behind (> 0) or ahead (< 0) of the 10-minute schedule
+  windowOffset: number | null;   // under the 288-block rule: the same within its window, from the block it measures from
   txCount: number;
   pool: string | null;
 }
@@ -120,7 +164,7 @@ export function asertBits(anchor: AsertAnchor, height: number, prevTime: number,
 }
 
 /** ASERT figures for a tip above the anchor; `recent` holds the latest blocks in height order, ending at the tip. */
-export function calcAsert(anchor: AsertAnchor, halfLife: number, recent: { height: number, timestamp: number }[]): AsertInfo | null {
+export function calcAsert(anchor: AsertAnchor, halfLife: number, recent: { height: number, timestamp: number }[], endHeight = 0): AsertInfo | null {
   const tip = recent[recent.length - 1];
   if (!tip || tip.height <= anchor.height) {
     return null;
@@ -145,6 +189,126 @@ export function calcAsert(anchor: AsertAnchor, halfLife: number, recent: { heigh
     scheduleOffset: tip.timestamp - anchor.parentTime - 600 * (tip.height - anchor.height + 1),
     timeAvg: span > 0 ? Math.round((tip.timestamp - recent[first].timestamp) / span * 1000) : 0,
     timeAvgBlocks: span,
+    endHeight,
+  };
+}
+
+/** The block a retarget at `height` measures from: the previous window's last block, never before the fork block. */
+export function retargetWindowStart(rule: Retarget288Rule, height: number): number {
+  const first = height - RETARGET_INTERVAL;
+  return height > rule.height ? Math.max(first - 1, rule.height) : first;
+}
+
+function capBits(target: bigint, powLimitBits: number): number {
+  const powLimit = targetFromBits(powLimitBits);
+  return bitsFromTarget(target > powLimit ? powLimit : target);
+}
+
+/** CalculateNextWorkRequired from the fork on: the old target moved 1/7 of the way to the measured rate. */
+export function dampedBits(oldBits: number, measured: number, powLimitBits: number): number {
+  const clamped = Math.min(Math.max(measured, RETARGET_TIMESPAN / 4), RETARGET_TIMESPAN * 4);
+  return capBits(targetFromBits(oldBits) * BigInt(6 * RETARGET_TIMESPAN + clamped) / BigInt(7 * RETARGET_TIMESPAN), powLimitBits);
+}
+
+/** GetNextWorkRequired at or above the rule's height: the nBits of the block at `height`; null if a block it reads is
+ *  missing from `headerAt`. */
+export function retarget288Bits(rule: Retarget288Rule, height: number, headerAt: HeaderAt): number | null {
+  const parent = headerAt(height - 1);
+  if (!parent) {
+    return null;
+  }
+  if (height % RETARGET_INTERVAL !== 0) {
+    return parent.bits; // between retargets the parent's bits hold, however late the block
+  }
+  if (height === rule.height) {
+    return capBits(targetFromBits(rule.forkBits), rule.powLimitBits);
+  }
+  const start = headerAt(retargetWindowStart(rule, height));
+  const first = headerAt(height - RETARGET_INTERVAL); // the window's first block (enforce_BIP94)
+  if (!start || !first) {
+    return null;
+  }
+  return dampedBits(first.bits, parent.time - start.time, rule.powLimitBits);
+}
+
+/** The 288-block rule's figures for a tip whose next block is at or above the rule's height. `headerAt` must hold the
+ *  tip, the next retarget's window start and first block, and the block before that first block. */
+export function calcRetarget288(rule: Retarget288Rule, tip: { height: number, timestamp: number, bits: number },
+  headerAt: HeaderAt, recent: { height: number, timestamp: number }[]): Retarget288Info | null {
+  const next = tip.height + 1;
+  if (next < rule.height) {
+    return null;
+  }
+  const nextBits = retarget288Bits(rule, next, headerAt);
+  if (nextBits === null) {
+    return null;
+  }
+  const tipDifficulty = difficultyFromBits(tip.bits);
+  const nextDifficulty = difficultyFromBits(nextBits);
+  const change = (bits: number, from: number) => (difficultyFromBits(bits) / from - 1) * 100;
+  const retargetHeight = Math.ceil(next / RETARGET_INTERVAL) * RETARGET_INTERVAL;
+  const remainingBlocks = retargetHeight - tip.height;
+
+  let windowStart: number | null = null;
+  let windowIntervals = 0;
+  let minedIntervals = 0;
+  let elapsed: number | null = null;
+  let projectedChange: number | null = retargetHeight === next ? change(nextBits, tipDifficulty) : null;
+  if (retargetHeight > rule.height) {
+    windowStart = retargetWindowStart(rule, retargetHeight);
+    const start = headerAt(windowStart);
+    windowIntervals = retargetHeight - 1 - windowStart;
+    minedIntervals = tip.height - windowStart;
+    if (start && minedIntervals > 0) {
+      elapsed = tip.timestamp - start.time;
+      if (projectedChange === null) {
+        // between retargets every block in the window carries the tip's bits, the window's first block's included
+        const projected = Math.round(elapsed * windowIntervals / minedIntervals);
+        projectedChange = change(dampedBits(tip.bits, projected, rule.powLimitBits), tipDifficulty);
+      }
+    }
+  }
+
+  const previousRetargetHeight = retargetHeight - RETARGET_INTERVAL >= rule.height ? retargetHeight - RETARGET_INTERVAL : null;
+  let previousChange: number | null = null;
+  if (previousRetargetHeight !== null) {
+    const before = headerAt(previousRetargetHeight - 1);
+    const at = headerAt(previousRetargetHeight);
+    if (before && at) {
+      previousChange = change(at.bits, difficultyFromBits(before.bits));
+    }
+  }
+
+  // the window's average block time once it has a few blocks; until then the run of recent blocks
+  let timeAvgBlocks = minedIntervals;
+  let timeAvg = elapsed !== null && minedIntervals > 0 ? Math.round(elapsed / minedIntervals * 1000) : 0;
+  if (minedIntervals < 6) {
+    let first = recent.length - 1;
+    while (first > 0 && recent[first - 1].height === recent[first].height - 1) {
+      first--;
+    }
+    timeAvgBlocks = recent.length ? tip.height - recent[first].height : 0;
+    timeAvg = timeAvgBlocks > 0 ? Math.round((tip.timestamp - recent[first].timestamp) / timeAvgBlocks * 1000) : 0;
+  }
+
+  return {
+    height: rule.height,
+    tipDifficulty,
+    nextBits,
+    nextDifficulty,
+    nextChange: change(nextBits, tipDifficulty),
+    retargetHeight,
+    remainingBlocks,
+    windowStart,
+    windowIntervals,
+    minedIntervals,
+    elapsed,
+    projectedChange,
+    previousRetargetHeight,
+    previousChange,
+    estimatedRetargetTime: tip.timestamp * 1000 + remainingBlocks * (timeAvg || 600_000),
+    timeAvg,
+    timeAvgBlocks,
   };
 }
 
@@ -297,6 +461,46 @@ class DifficultyAdjustmentApi {
   private asertLoadedAt = 0;
   private asertLoading = false;
   private powLimitBits: number | null = null;
+  private retargetHeaders = new Map<number, { time: number, bits: number }>();
+  private retargetFor = 0;        // the retarget height those blocks serve
+  private retargetLoadedAt = 0;
+  private retargetLoading = false;
+
+  /** easynet: the 288-block rule, once the proof-of-work limit is known; null when RETARGET288_HEIGHT is 0. */
+  private retargetRule(): Retarget288Rule | null {
+    const height = config.MEMPOOL.RETARGET288_HEIGHT;
+    if (height <= 0 || this.powLimitBits === null) {
+      return null;
+    }
+    return { height, forkBits: config.MEMPOOL.RETARGET288_FORK_BITS, powLimitBits: this.powLimitBits };
+  }
+
+  /** easynet: the blocks the next 288-block retarget reads (the block it measures from, the window's first block and
+   *  the block before it) from the node; again when the retarget height moves or after 10 minutes (a reorg). @asyncSafe */
+  private async $loadRetargetHeaders(rule: Retarget288Rule, retargetHeight: number, tipHeight: number): Promise<void> {
+    if (this.retargetLoading) {
+      return;
+    }
+    this.retargetLoading = true;
+    try {
+      const heights = new Set([retargetWindowStart(rule, retargetHeight), retargetHeight - RETARGET_INTERVAL,
+        retargetHeight - RETARGET_INTERVAL - 1]);
+      const headers = new Map<number, { time: number, bits: number }>();
+      for (const height of heights) {
+        if (height >= 0 && height <= tipHeight) {
+          const block = await bitcoinApi.$getBlock(await bitcoinApi.$getBlockHash(height));
+          headers.set(height, { time: block.timestamp, bits: block.bits });
+        }
+      }
+      this.retargetHeaders = headers;
+      this.retargetFor = retargetHeight;
+      this.retargetLoadedAt = Date.now();
+    } catch (e) {
+      logger.warn(`288-block retarget ${retargetHeight}: cannot read its blocks from the node (${e instanceof Error ? e.message : e})`);
+    } finally {
+      this.retargetLoading = false;
+    }
+  }
 
   /** easynet: the proof-of-work limit (ASERT_POW_LIMIT_BITS, else the genesis block's bits: right only while genesis
    *  sits at the limit) and, for a height above 0, the ASERT anchor block and its parent from the node; again every
@@ -326,12 +530,13 @@ class DifficultyAdjustmentApi {
 
   /**
    * easynet: the last `count` blocks for the ASERT page (plus `extra` earlier ones, for the hashrate windows), from the
-   * explorer's database, with each block's interval and, above the anchor, ASERT's expected bits and schedule offset.
+   * explorer's database, with each block's interval and, above the anchor, ASERT's expected bits and schedule offset
+   * (from the 288-block rule's height: that rule's bits and the offset within its window).
    * @asyncUnsafe
    */
   public async $getAsertBlocks(count: number, extra: number): Promise<{
     tipHeight: number, anchorHeight: number, halfLife: number, powLimitBits: number | null, anchor: AsertAnchor | null,
-    blocks: AsertBlock[],
+    retarget288Height: number, retarget288ForkBits: number, blocks: AsertBlock[],
   }> {
     const anchorHeight = config.MEMPOOL.ASERT_ANCHOR_HEIGHT;
     const tipHeight = blocks.getCurrentBlockHeight();
@@ -340,21 +545,40 @@ class DifficultyAdjustmentApi {
       await this.$loadAsertAnchor(anchorExists ? anchorHeight : 0);
     }
     const anchor = anchorExists && this.asertAnchor?.height === anchorHeight ? this.asertAnchor : null;
+    const rule = this.retargetRule();
     const from = Math.max(0, tipHeight - count - extra + 1);
+    // a retarget reads back to the previous window's last block
+    const lookback = rule && tipHeight >= rule.height ? RETARGET_INTERVAL + 1 : 0;
     const [rows]: any[] = await DB.query(
       `SELECT blocks.height, blocks.hash, UNIX_TIMESTAMP(blocks.blockTimestamp) AS time, blocks.bits, blocks.difficulty,
               blocks.tx_count AS txCount, pools.name AS pool
          FROM blocks LEFT JOIN pools ON pools.id = blocks.pool_id
         WHERE blocks.stale = 0 AND blocks.height BETWEEN ? AND ?
-        ORDER BY blocks.height`, [Math.max(0, from - 1), tipHeight]);
+        ORDER BY blocks.height`, [Math.max(0, from - 1 - lookback), tipHeight]);
+    const byHeight = new Map<number, { time: number, bits: number }>();
+    for (const r of rows) {
+      byHeight.set(Number(r.height), { time: Number(r.time), bits: Number(r.bits) });
+    }
+    const headerAt: HeaderAt = (h) => byHeight.get(h);
     const out: AsertBlock[] = [];
     let prev: any = null;
     for (const r of rows) {
       const height = Number(r.height);
       const time = Number(r.time);
       const parent = prev && Number(prev.height) === height - 1 ? prev : null;
-      const above = anchor !== null && height > anchor.height;
-      const expectedBits = above && parent ? asertBits(anchor, height, Number(parent.time), config.MEMPOOL.ASERT_HALF_LIFE) : null;
+      const retarget = rule !== null && height >= rule.height;
+      const above = !retarget && anchor !== null && height > anchor.height;
+      let expectedBits: number | null = null;
+      let windowOffset: number | null = null;
+      if (retarget) {
+        expectedBits = retarget288Bits(rule, height, headerAt);
+        // the window this block is in, measured by the next multiple of 288 above it
+        const start = retargetWindowStart(rule, (Math.floor(height / RETARGET_INTERVAL) + 1) * RETARGET_INTERVAL);
+        const startBlock = byHeight.get(start);
+        windowOffset = startBlock ? time - startBlock.time - 600 * (height - start) : null;
+      } else if (above && parent) {
+        expectedBits = asertBits(anchor, height, Number(parent.time), config.MEMPOOL.ASERT_HALF_LIFE);
+      }
       if (height >= from) {
         out.push({
           height, hash: r.hash, time,
@@ -363,13 +587,17 @@ class DifficultyAdjustmentApi {
           difficulty: Number(r.difficulty),
           expectedBits,
           scheduleOffset: above ? time - anchor.parentTime - 600 * (height - anchor.height + 1) : null,
+          windowOffset,
           txCount: Number(r.txCount),
           pool: r.pool ?? null,
         });
       }
       prev = r;
     }
-    return { tipHeight, anchorHeight, halfLife: config.MEMPOOL.ASERT_HALF_LIFE, powLimitBits: this.powLimitBits, anchor, blocks: out };
+    return {
+      tipHeight, anchorHeight, halfLife: config.MEMPOOL.ASERT_HALF_LIFE, powLimitBits: this.powLimitBits, anchor,
+      retarget288Height: config.MEMPOOL.RETARGET288_HEIGHT, retarget288ForkBits: config.MEMPOOL.RETARGET288_FORK_BITS, blocks: out,
+    };
   }
 
   public getDifficultyAdjustment(): IDifficultyAdjustment | null {
@@ -391,14 +619,34 @@ class DifficultyAdjustmentApi {
       config.MEMPOOL.NETWORK, latestBlock.timestamp,
       config.MEMPOOL.NETWORK === 'testnet' && !(anchorHeight > 0 && blockHeight >= anchorHeight),
     );
+    const recent = blocksCache.map((b) => ({ height: b.height, timestamp: b.timestamp }));
+    const retargetHeight = config.MEMPOOL.RETARGET288_HEIGHT;
+    // easynet: from the 288-block rule's height the difficulty changes every 288 blocks: the next retarget and the
+    // window so far instead of mempool's 2016-block estimate
+    if (retargetHeight > 0 && latestBlock.height + 1 >= retargetHeight) {
+      const rule = this.retargetRule();
+      if (!rule) {
+        void this.$loadAsertAnchor(0); // the proof-of-work limit
+        return da;
+      }
+      const next = Math.ceil((latestBlock.height + 1) / RETARGET_INTERVAL) * RETARGET_INTERVAL;
+      if (this.retargetFor !== next || Date.now() - this.retargetLoadedAt > 600_000) {
+        void this.$loadRetargetHeaders(rule, next, latestBlock.height);
+      }
+      if (this.retargetFor === next) {
+        const tip = { height: latestBlock.height, timestamp: latestBlock.timestamp, bits: latestBlock.bits };
+        da.retarget = calcRetarget288(rule, tip,
+          (h) => h === tip.height ? { time: tip.timestamp, bits: tip.bits } : this.retargetHeaders.get(h), recent);
+      }
+      return da;
+    }
     // easynet: above the ASERT anchor the difficulty is set every block; say so instead of a 2016-block estimate
     if (anchorHeight > 0 && latestBlock.height > anchorHeight) {
       if (!this.asertAnchor || this.asertAnchor.height !== anchorHeight || Date.now() - this.asertLoadedAt > 600_000) {
         void this.$loadAsertAnchor(anchorHeight);
       }
       if (this.asertAnchor?.height === anchorHeight) {
-        da.asert = calcAsert(this.asertAnchor, config.MEMPOOL.ASERT_HALF_LIFE,
-          blocksCache.map((b) => ({ height: b.height, timestamp: b.timestamp })));
+        da.asert = calcAsert(this.asertAnchor, config.MEMPOOL.ASERT_HALF_LIFE, recent, retargetHeight);
       }
     }
     return da;

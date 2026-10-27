@@ -20,7 +20,37 @@
             <div class="symbol">{{ asert.scheduleOffset > 0 ? 'behind' : 'ahead' }}</div>
           </div>
         </ng-container>
-        <ng-container *ngIf="!epochData.asert">
+        <!-- easynet-3.2: from the 288-block rule's height, its next retarget (eCash's rule: every 288 blocks) -->
+        <ng-container *ngIf="epochData.retarget as rt">
+          <div class="item">
+            <h5 class="card-title">Remaining</h5>
+            <div class="card-text">{{ rt.remainingBlocks | number }} <span class="shared-block">{{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }}</span></div>
+            <div class="symbol"><app-time kind="until" [time]="rt.estimatedRetargetTime" [fastRender]="true" [precision]="1"></app-time></div>
+          </div>
+          <div class="item">
+            <h5 class="card-title">{{ rt.windowStart === null ? 'Fork block' : 'Estimate' }}</h5>
+            <div class="card-text" [ngStyle]="{'color': rt.projectedChange > 0 ? 'var(--green)' : rt.projectedChange < 0 ? 'var(--red)' : 'var(--transparent-fg)'}">
+              <ng-container *ngIf="rt.projectedChange !== null; else noEstimate">
+                <fa-icon *ngIf="rt.projectedChange > 0" class="retarget-sign" [icon]="['fas', 'caret-up']" [fixedWidth]="true"></fa-icon>
+                <fa-icon *ngIf="rt.projectedChange < 0" class="retarget-sign" [icon]="['fas', 'caret-down']" [fixedWidth]="true"></fa-icon>
+                {{ rt.projectedChange | absolute | number: '1.2-2' }} <span class="symbol">%</span>
+              </ng-container>
+              <ng-template #noEstimate>–</ng-template>
+            </div>
+            <div class="symbol" *ngIf="rt.previousChange !== null; else ruleName">
+              Previous: <span [ngStyle]="{'color': rt.previousChange > 0 ? 'var(--green)' : rt.previousChange < 0 ? 'var(--red)' : 'var(--transparent-fg)'}">{{ rt.previousChange > 0 ? '+' : '' }}{{ rt.previousChange | number: '1.2-2' }}</span> %
+            </div>
+            <ng-template #ruleName><div class="symbol">288-block rule</div></ng-template>
+          </div>
+          <div class="item" *ngIf="showProgress">
+            <h5 class="card-title">Current Period</h5>
+            <div class="card-text">{{ (rt.windowIntervals ? rt.minedIntervals / rt.windowIntervals * 100 : 100) | number: '1.2-2' }} <span class="symbol">%</span></div>
+            <div class="progress small-bar">
+              <div class="progress-bar" role="progressbar" style="background-color: var(--primary)" [ngStyle]="{'width': (rt.windowIntervals ? rt.minedIntervals / rt.windowIntervals * 100 : 100) + '%'}">&nbsp;</div>
+            </div>
+          </div>
+        </ng-container>
+        <ng-container *ngIf="!epochData.asert && !epochData.retarget">
         <div class="item">
           <h5 class="card-title" i18n="difficulty-box.remaining">Remaining</h5>
           <div class="card-text">
@@ -55,7 +85,7 @@
           </div>
         </div>
         </ng-container>
-        <div class="item" *ngIf="showProgress && !epochData.asert">
+        <div class="item" *ngIf="showProgress && !epochData.asert && !epochData.retarget">
           <h5 class="card-title" i18n="difficulty-box.current-period">Current Period</h5>
           <div class="card-text">{{ epochData.progress | number: '1.2-2' }} <span class="symbol">%</span></div>
           <div class="progress small-bar">

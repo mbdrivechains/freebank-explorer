@@ -1,7 +1,8 @@
 <!-- easynet: the ASERT page, on top of the mining dashboard (asert-lab.component.ts) -->
 <div class="asert-lab">
   <div class="d-flex flex-wrap align-items-baseline justify-content-between mb-2">
-    <div class="main-title">ASERT difficulty, live</div>
+    <div class="main-title" *ngIf="stats?.nextRule !== 'r288'; else r288Title">ASERT difficulty, live</div>
+    <ng-template #r288Title><div class="main-title">Difficulty, live: eCash's 288-block rule</div></ng-template>
     <div class="btn-group btn-group-toggle">
       <button *ngFor="let s of spans" type="button" class="btn btn-primary btn-sm" [class.active]="(span$ | async) === s" (click)="setSpan(s)">{{ s }} blocks</button>
     </div>
@@ -11,6 +12,20 @@
     <!-- the next block -->
     <div class="col">
       <div class="card"><div class="card-body">
+        <ng-container *ngIf="st.nextRule === 'r288'; else asertNext">
+          <div class="label">Next block's difficulty</div>
+          <ng-container *ngIf="retarget as rt; else waiting">
+            <div class="big">{{ formatDifficulty(rt.nextDifficulty) }}</div>
+            <div class="sub" *ngIf="rt.nextChange !== 0; else sameBits" [class.up]="rt.nextChange > 0" [class.down]="rt.nextChange < 0">
+              {{ rt.nextChange > 0 ? '▲' : '▼' }} {{ (rt.nextChange >= 0 ? rt.nextChange : -rt.nextChange) | number: '1.2-4' }}% on block {{ st.tipHeight }}'s
+            </div>
+            <ng-template #sameBits><div class="sub">The same as block {{ st.tipHeight }}'s</div></ng-template>
+            <div class="note" *ngIf="rt.windowStart === null">Block {{ rt.height }} carries a fixed difficulty, whatever the last ASERT blocks took. Then a retarget every 288 blocks.</div>
+            <div class="note" *ngIf="rt.windowStart !== null">Changes only every 288 blocks; next at block {{ rt.retargetHeight }}, in {{ rt.remainingBlocks | number }} {{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }}.</div>
+          </ng-container>
+          <ng-template #waiting><div class="big">–</div></ng-template>
+        </ng-container>
+        <ng-template #asertNext>
         <ng-container *ngIf="st.asertActive && asert; else preAsert">
           <div class="label">Next block's difficulty</div>
           <div class="big">{{ formatDifficulty(asert.nextDifficulty) }}</div>
@@ -18,6 +33,7 @@
             {{ asert.nextChange > 0 ? '▲' : asert.nextChange < 0 ? '▼' : '' }} {{ (asert.nextChange >= 0 ? asert.nextChange : -asert.nextChange) | number: '1.2-4' }}% on block {{ st.tipHeight }}'s
           </div>
           <div class="note">Fixed once block {{ st.tipHeight }} is known: ASERT reads only its parent's time and height.</div>
+          <div class="note" *ngIf="st.retarget288Height > 0">ASERT ends at block {{ st.retarget288Height - 1 }}; eCash's 288-block rule from block {{ st.retarget288Height }}, in {{ st.blocksToRetarget288 | number }} {{ st.blocksToRetarget288 === 1 ? 'block' : 'blocks' }}.</div>
         </ng-container>
         <ng-template #preAsert>
           <div class="label">ASERT starts at block {{ st.anchorHeight + 1 }}</div>
@@ -25,11 +41,33 @@
           <div class="sub" *ngIf="da">2016-block rule until then; retarget at block {{ da.nextRetargetHeight }}: about {{ da.difficultyChange | number: '1.0-1' }}%</div>
           <div class="note">Block {{ st.anchorHeight }} is the anchor: ASERT's schedule counts from its parent.</div>
         </ng-template>
+        </ng-template>
       </div></div>
     </div>
-    <!-- the schedule -->
+    <!-- the schedule: ASERT's since the anchor, or the 288-block rule's window -->
     <div class="col">
       <div class="card"><div class="card-body">
+        <ng-container *ngIf="st.nextRule === 'r288'; else asertSchedule">
+          <ng-container *ngIf="retarget as rt; else noWindow">
+            <ng-container *ngIf="rt.windowStart !== null; else forkNext">
+              <div class="label">Retarget at block {{ rt.retargetHeight }}</div>
+              <div class="big" *ngIf="rt.projectedChange !== null; else noWindowYet" [class.up]="rt.projectedChange > 0" [class.down]="rt.projectedChange < 0">
+                {{ rt.projectedChange > 0 ? '▲' : rt.projectedChange < 0 ? '▼' : '' }} {{ (rt.projectedChange >= 0 ? rt.projectedChange : -rt.projectedChange) | number: '1.2-2' }}%
+              </div>
+              <ng-template #noWindowYet><div class="big">–</div></ng-template>
+              <div class="sub">{{ rt.remainingBlocks === 1 ? 'Exact' : 'If blocks keep this pace' }}: {{ rt.minedIntervals | number }} of {{ rt.windowIntervals }} intervals<ng-container *ngIf="rt.elapsed !== null">, averaging {{ formatDuration(rt.elapsed / rt.minedIntervals) }}</ng-container></div>
+              <div class="note">(6 × old + measured) / 7, measured from block {{ rt.windowStart }}: at most +12% / −30% a step.<ng-container *ngIf="rt.previousChange !== null"> Previous (block {{ rt.previousRetargetHeight }}): {{ rt.previousChange > 0 ? '+' : '' }}{{ rt.previousChange | number: '1.2-2' }}%.</ng-container></div>
+            </ng-container>
+            <ng-template #forkNext>
+              <div class="label">Fork block {{ rt.height }}</div>
+              <div class="big">{{ formatDifficulty(rt.nextDifficulty) }} <span class="unit">fixed</span></div>
+              <div class="sub" [class.up]="rt.nextChange > 0" [class.down]="rt.nextChange < 0">{{ rt.nextChange > 0 ? '+' : '' }}{{ rt.nextChange | number: '1.2-2' }}% on block {{ st.tipHeight }}'s</div>
+              <div class="note">The first retarget, at block {{ rt.height + 288 }}, measures from it.</div>
+            </ng-template>
+          </ng-container>
+          <ng-template #noWindow><div class="label">The 288-block rule</div><div class="big">–</div></ng-template>
+        </ng-container>
+        <ng-template #asertSchedule>
         <div class="label">Schedule since the anchor</div>
         <ng-container *ngIf="st.scheduleOffset !== null; else noSchedule">
           <div class="big" [class.down]="st.scheduleOffset > 0" [class.up]="st.scheduleOffset < 0">
@@ -39,6 +77,7 @@
         </ng-container>
         <ng-template #noSchedule><div class="big">–</div><div class="sub">From block {{ st.anchorHeight + 1 }}</div></ng-template>
         <div class="note">Each block is due 10 minutes after the last; ASERT moves the difficulty by how far the chain is off that.</div>
+        </ng-template>
       </div></div>
     </div>
     <!-- hashrate -->
@@ -63,7 +102,7 @@
           <div class="note" *ngIf="(minDifficultyIn() ?? 0) > 0; else ruleNow">Minimum-difficulty block allowed in {{ formatDuration(minDifficultyIn()) }} (20-minute rule<ng-container *ngIf="st.anchorHeight > 0">, up to block {{ st.anchorHeight }}</ng-container>)</div>
           <ng-template #ruleNow><div class="note warn">Minimum-difficulty block allowed now (20-minute rule<ng-container *ngIf="st.anchorHeight > 0">, up to block {{ st.anchorHeight }}</ng-container>)</div></ng-template>
         </ng-container>
-        <ng-template #noRule><div class="note">No 20-minute rule under ASERT: every block needs ASERT's difficulty</div></ng-template>
+        <ng-template #noRule><div class="note">No 20-minute rule<ng-container *ngIf="st.nextRule === 'r288'; else underAsert">: every block needs the 288-block rule's difficulty</ng-container><ng-template #underAsert> under ASERT: every block needs ASERT's difficulty</ng-template></div></ng-template>
       </div></div>
     </div>
   </div>
@@ -82,7 +121,7 @@
       <div class="table-responsive">
         <table class="table table-borderless table-sm">
           <thead>
-            <tr><th>Height</th><th>Time</th><th>Block time</th><th>Difficulty</th><th>Change</th><th>ASERT</th><th>Schedule</th><th>Txs</th><th>Miner</th></tr>
+            <tr><th>Height</th><th>Time</th><th>Block time</th><th>Difficulty</th><th>Change</th><th>Rule</th><th>Schedule</th><th>Txs</th><th>Miner</th></tr>
           </thead>
           <tbody>
             <tr *ngFor="let r of rows">
@@ -92,11 +131,12 @@
               <td>{{ formatDifficulty(r.difficulty) }}</td>
               <td [class.up]="r.change > 0" [class.down]="r.change < 0">{{ r.change === null ? '–' : (r.change > 0 ? '+' : '') + (r.change | number: '1.2-2') + '%' }}</td>
               <td>
-                <span *ngIf="r.matches === null" class="muted">2016 rule</span>
-                <span *ngIf="r.matches === true" class="ok">as asked</span>
-                <span *ngIf="r.matches === false" class="bad">differs</span>
+                <span *ngIf="r.matches === null" class="muted">{{ r.rule === 'pre' ? '2016 rule' : '–' }}</span>
+                <span *ngIf="r.matches === true" class="ok">{{ r.rule === 'r288' ? '288' : 'ASERT' }}, as asked</span>
+                <span *ngIf="r.matches === false" class="bad">{{ r.rule === 'r288' ? '288' : 'ASERT' }}, differs</span>
               </td>
-              <td>{{ r.scheduleOffset === null ? '–' : formatDuration(r.scheduleOffset) + (r.scheduleOffset > 0 ? ' behind' : ' ahead') }}</td>
+              <td *ngIf="r.windowOffset !== null; else asertOffset">{{ formatDuration(r.windowOffset) + (r.windowOffset > 0 ? ' behind' : ' ahead') }} <span class="muted">(window)</span></td>
+              <ng-template #asertOffset><td>{{ r.scheduleOffset === null ? '–' : formatDuration(r.scheduleOffset) + (r.scheduleOffset > 0 ? ' behind' : ' ahead') }}</td></ng-template>
               <td>{{ r.txCount }}</td>
               <td>{{ r.pool || 'Unknown' }}</td>
             </tr>

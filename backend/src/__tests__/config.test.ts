@@ -37,6 +37,8 @@ describe('Mempool Backend Config', () => {
         ASERT_ANCHOR_HEIGHT: 0,
         ASERT_HALF_LIFE: 172800,
         ASERT_POW_LIMIT_BITS: 0,
+        RETARGET288_HEIGHT: 0,
+        RETARGET288_FORK_BITS: 0,
         SIDECHAIN_RULES: '',
         SIDECHAIN_START_HEIGHT: 0,
         USE_SECOND_NODE_FOR_MINFEE: false,

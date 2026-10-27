@@ -61,6 +61,7 @@ export interface DifficultyAdjustment {
   timeOffset: number;
   expectedBlocks: number;
   asert?: AsertInfo | null; // easynet: above the ASERT anchor, the per-block difficulty (the fields above are then moot)
+  retarget?: Retarget288Info | null; // easynet: from the 288-block rule's height, its next retarget (the same)
 }
 
 /** easynet: ASERT figures for the tip (backend difficulty-adjustment.ts, exact as consensus computes them). */
@@ -74,6 +75,28 @@ export interface AsertInfo {
   scheduleOffset: number;    // seconds; > 0: behind the 10-minute schedule (difficulty falls), < 0: ahead
   timeAvg: number;           // ms
   timeAvgBlocks: number;
+  endHeight: number;         // the first block no longer under ASERT (the 288-block rule's); 0 = ASERT never ends
+}
+
+/** easynet-3.2: eCash mainnet's 288-block rule for the tip (backend difficulty-adjustment.ts, exact as consensus). */
+export interface Retarget288Info {
+  height: number;                 // the rule's first block (the fork block, a fixed difficulty)
+  tipDifficulty: number;
+  nextBits: number;
+  nextDifficulty: number;
+  nextChange: number;             // percent, next vs tip (0 except at a retarget)
+  retargetHeight: number;         // the next block that can change the difficulty
+  remainingBlocks: number;        // up to and including it
+  windowStart: number | null;     // the block that retarget measures from; null: it is the fork block
+  windowIntervals: number;        // 287 in the first window, 288 after
+  minedIntervals: number;
+  elapsed: number | null;         // seconds from the window's start to the tip
+  projectedChange: number | null; // percent, at the window's pace so far (exact once it is the next block)
+  previousRetargetHeight: number | null;
+  previousChange: number | null;  // percent
+  estimatedRetargetTime: number;  // ms
+  timeAvg: number;                // ms
+  timeAvgBlocks: number;
 }
 
 /** easynet: one block of the ASERT page's series (GET /api/v1/mining/asert). */
@@ -85,7 +108,8 @@ export interface AsertBlock {
   bits: number;
   difficulty: number;
   expectedBits: number | null;
-  scheduleOffset: number | null;
+  scheduleOffset: number | null; // under ASERT
+  windowOffset: number | null;   // under the 288-block rule: behind (> 0) or ahead (< 0) within its window
   txCount: number;
   pool: string | null;
 }
@@ -96,6 +120,8 @@ export interface AsertSeries {
   halfLife: number;
   powLimitBits: number | null;
   anchor: { height: number, hash: string, bits: number, parentTime: number, powLimitBits: number } | null;
+  retarget288Height: number;      // 0: no 288-block rule
+  retarget288ForkBits: number;
   blocks: AsertBlock[];
 }
 

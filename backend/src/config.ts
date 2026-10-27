@@ -25,6 +25,8 @@ interface IConfig {
     ASERT_ANCHOR_HEIGHT: number;
     ASERT_HALF_LIFE: number;
     ASERT_POW_LIMIT_BITS: number;
+    RETARGET288_HEIGHT: number;
+    RETARGET288_FORK_BITS: number;
     SIDECHAIN_RULES: string;
     SIDECHAIN_START_HEIGHT: number;
     BLOCKS_SUMMARIES_INDEXING: boolean;
@@ -202,6 +204,8 @@ const defaults: IConfig = {
     'ASERT_ANCHOR_HEIGHT': 0, // easynet: ASERT sets the difficulty of every block above this height; 0 = no ASERT
     'ASERT_HALF_LIFE': 172800, // easynet: ASERT half-life in seconds (two days, as on eCash)
     'ASERT_POW_LIMIT_BITS': 0, // easynet: the node's powLimit as compact bits (decimal); 0 = the genesis block's bits
+    'RETARGET288_HEIGHT': 0, // easynet: from this height eCash's 288-block retarget replaces ASERT (the node's EcashHeight); 0 = never
+    'RETARGET288_FORK_BITS': 0, // easynet: the compact bits (decimal) the block at RETARGET288_HEIGHT must carry (EcashForkBits)
     'SIDECHAIN_RULES': '', // easynet: BIP 300 thresholds for the sidechain slots page (short, alphanet, betanet, mainnet); '' = off
     'SIDECHAIN_START_HEIGHT': 0, // easynet: the enforcer's BIP 300 activation height (blocks below it carry no messages)
     'BLOCKS_SUMMARIES_INDEXING': false,

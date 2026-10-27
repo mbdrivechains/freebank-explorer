@@ -2,11 +2,12 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, HostListener, El
 import { combineLatest, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { StateService } from '@app/services/state.service';
-import { AsertInfo } from '@interfaces/node-api.interface';
+import { AsertInfo, Retarget288Info } from '@interfaces/node-api.interface';
 import { formatDuration } from '@app/shared/asert.utils'; // easynet
 
 interface EpochProgress {
   asert: AsertInfo | null; // easynet: above the ASERT anchor the card shows the per-block figures
+  retarget: Retarget288Info | null; // easynet-3.2: from the 288-block rule's height, its next retarget
   base: string;
   change: number;
   progress: number;
@@ -172,6 +173,7 @@ export class DifficultyComponent implements OnInit {
           timeAvg: da.timeAvg,
           adjustedTimeAvg: da.adjustedTimeAvg,
           asert: da.asert || null,
+          retarget: da.retarget || null,
         };
         return data;
       })

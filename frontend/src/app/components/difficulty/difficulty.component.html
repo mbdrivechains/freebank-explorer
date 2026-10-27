@@ -14,7 +14,7 @@
         <!-- easynet: above the ASERT anchor every block sets the difficulty; no 2016-block epoch to show -->
         <ng-container *ngIf="epochData.asert as asert">
           <div class="asert-line">
-            Set every block by ASERT since block {{ asert.anchorHeight + 1 }} &middot; <a [routerLink]="['/mining' | relativeUrl]">details</a>
+            Set every block by ASERT since block {{ asert.anchorHeight + 1 }}<ng-container *ngIf="asert.endHeight > 0">, up to block {{ asert.endHeight - 1 }}</ng-container> &middot; <a [routerLink]="['/mining' | relativeUrl]">details</a>
           </div>
           <div class="difficulty-stats">
             <div class="item">
@@ -36,7 +36,37 @@
             </div>
           </div>
         </ng-container>
-        <ng-container *ngIf="!epochData.asert">
+        <!-- easynet-3.2: from the 288-block rule's height the difficulty changes every 288 blocks (eCash's rule) -->
+        <ng-container *ngIf="epochData.retarget as rt">
+          <div class="asert-line">
+            <ng-container *ngIf="rt.windowStart !== null; else forkNext">Every 288 blocks since block {{ rt.height }} (eCash's rule)</ng-container>
+            <ng-template #forkNext>eCash's 288-block rule from block {{ rt.height }}</ng-template>
+            &middot; <a [routerLink]="['/mining' | relativeUrl]">details</a>
+          </div>
+          <div class="difficulty-stats">
+            <div class="item">
+              <div class="card-text">~<app-time [time]="rt.timeAvg / 1000" [fractionDigits]="1"></app-time></div>
+              <div class="symbol">Average block time ({{ rt.timeAvgBlocks }})</div>
+            </div>
+            <div class="item">
+              <div class="card-text bigger" [ngStyle]="{'color': rt.projectedChange > 0 ? 'var(--green)' : rt.projectedChange < 0 ? 'var(--red)' : 'var(--transparent-fg)'}">
+                <ng-container *ngIf="rt.projectedChange !== null; else noEstimate">
+                  <fa-icon *ngIf="rt.projectedChange > 0" class="retarget-sign" [icon]="['fas', 'caret-up']" [fixedWidth]="true"></fa-icon>
+                  <fa-icon *ngIf="rt.projectedChange < 0" class="retarget-sign" [icon]="['fas', 'caret-down']" [fixedWidth]="true"></fa-icon>
+                  {{ rt.projectedChange | absolute | number: '1.2-2' }}
+                  <span class="symbol">%</span>
+                </ng-container>
+                <ng-template #noEstimate>–</ng-template>
+              </div>
+              <div class="symbol">At block {{ rt.retargetHeight }}</div>
+            </div>
+            <div class="item">
+              <div class="card-text"><app-time kind="until" [time]="rt.estimatedRetargetTime" [fastRender]="true" [precision]="1"></app-time></div>
+              <div class="symbol">{{ rt.remainingBlocks | number }} {{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }} to go</div>
+            </div>
+          </div>
+        </ng-container>
+        <ng-container *ngIf="!epochData.asert && !epochData.retarget">
         <div class="epoch-progress">
           <svg #epochSvg class="epoch-blocks" height="22px" width="100%" viewBox="0 0 224 9" shape-rendering="crispEdges" preserveAspectRatio="none">
             <defs>

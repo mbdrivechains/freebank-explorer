@@ -1,4 +1,4 @@
-import type { AsertInfo } from './api/difficulty-adjustment';
+import type { AsertInfo, Retarget288Info } from './api/difficulty-adjustment';
 import { IEsploraApi } from './api/bitcoin/esplora-api.interface';
 import { OrphanedBlock } from './api/chain-tips';
 import { HeapNode } from './utils/pairing-heap';
@@ -548,6 +548,7 @@ export interface IDifficultyAdjustment {
   timeOffset: number;
   expectedBlocks: number;
   asert?: AsertInfo | null; // easynet: the per-block difficulty above the ASERT anchor
+  retarget?: Retarget288Info | null; // easynet: from the 288-block rule's height, its next retarget
 }
 
 export interface IndexedDifficultyAdjustment {
