@@ -77,7 +77,9 @@ export interface Retarget288Info {
   windowIntervals: number;        // the intervals it measures (287 in the first window, 288 after)
   minedIntervals: number;         // how many of them are mined
   elapsed: number | null;         // seconds from the window's start to the tip
-  projectedChange: number | null; // percent: that retarget's change if blocks keep the window's pace (exact once it is next)
+  projectedChange: number | null; // percent: that retarget's change if blocks keep the window's pace (exact once it is
+                                  // next, and for the fork block, whose difficulty is fixed)
+  forkDifficulty: number;         // the fork block's fixed difficulty
   previousRetargetHeight: number | null;
   previousChange: number | null;  // percent, at the previous retarget (or the fork block)
   estimatedRetargetTime: number;  // ms, at the window's pace
@@ -252,12 +254,14 @@ export function calcRetarget288(rule: Retarget288Rule, tip: { height: number, ti
   const change = (bits: number, from: number) => (difficultyFromBits(bits) / from - 1) * 100;
   const retargetHeight = Math.ceil(next / RETARGET_INTERVAL) * RETARGET_INTERVAL;
   const remainingBlocks = retargetHeight - tip.height;
+  const forkDifficulty = difficultyFromBits(capBits(targetFromBits(rule.forkBits), rule.powLimitBits));
 
   let windowStart: number | null = null;
   let windowIntervals = 0;
   let minedIntervals = 0;
   let elapsed: number | null = null;
-  let projectedChange: number | null = retargetHeight === next ? change(nextBits, tipDifficulty) : null;
+  let projectedChange: number | null = retargetHeight === next ? change(nextBits, tipDifficulty)
+    : retargetHeight === rule.height ? (forkDifficulty / tipDifficulty - 1) * 100 : null;
   if (retargetHeight > rule.height) {
     windowStart = retargetWindowStart(rule, retargetHeight);
     const start = headerAt(windowStart);
@@ -310,6 +314,7 @@ export function calcRetarget288(rule: Retarget288Rule, tip: { height: number, ti
     projectedChange,
     previousRetargetHeight,
     previousChange,
+    forkDifficulty,
     estimatedRetargetTime: tip.timestamp * 1000 + remainingBlocks * (timeAvg || 600_000),
     timeAvg,
     timeAvgBlocks,

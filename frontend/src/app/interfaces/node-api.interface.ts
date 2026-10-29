@@ -94,6 +94,7 @@ export interface Retarget288Info {
   projectedChange: number | null; // percent, at the window's pace so far (exact once it is the next block)
   previousRetargetHeight: number | null;
   previousChange: number | null;  // percent
+  forkDifficulty: number;         // the fork block's fixed difficulty
   estimatedRetargetTime: number;  // ms
   timeAvg: number;                // ms
   timeAvgBlocks: number;

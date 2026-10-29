@@ -257,6 +257,9 @@ describe('easynet-4: the 288-block rule from block 288, no ASERT', () => {
     expect(g?.remainingBlocks).toEqual(288);
     expect(g?.windowStart).toBeNull();
     expect(g?.previousRetargetHeight).toBeNull();
+    // the fork block's difficulty is fixed, so its change is known from genesis on
+    expect(g?.forkDifficulty).toEqual(difficultyFromBits(FORK_BITS));
+    expect(g?.projectedChange).toBeCloseTo((difficultyFromBits(FORK_BITS) / difficultyFromBits(GENESIS_BITS) - 1) * 100, 9);
     const last = at(287);
     expect(last?.nextBits).toEqual(FORK_BITS);
     expect(last?.windowStart).toBeNull();

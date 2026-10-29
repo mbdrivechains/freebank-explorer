@@ -44,9 +44,9 @@
           </div>
           <div class="item" *ngIf="showProgress">
             <h5 class="card-title">Current Period</h5>
-            <div class="card-text">{{ (rt.windowIntervals ? rt.minedIntervals / rt.windowIntervals * 100 : 100) | number: '1.2-2' }} <span class="symbol">%</span></div>
+            <div class="card-text">{{ (rt.windowIntervals ? rt.minedIntervals / rt.windowIntervals * 100 : (rt.retargetHeight - rt.remainingBlocks) / rt.retargetHeight * 100) | number: '1.2-2' }} <span class="symbol">%</span></div>
             <div class="progress small-bar">
-              <div class="progress-bar" role="progressbar" style="background-color: var(--primary)" [ngStyle]="{'width': (rt.windowIntervals ? rt.minedIntervals / rt.windowIntervals * 100 : 100) + '%'}">&nbsp;</div>
+              <div class="progress-bar" role="progressbar" style="background-color: var(--primary)" [ngStyle]="{'width': (rt.windowIntervals ? rt.minedIntervals / rt.windowIntervals * 100 : (rt.retargetHeight - rt.remainingBlocks) / rt.retargetHeight * 100) + '%'}">&nbsp;</div>
             </div>
           </div>
         </ng-container>

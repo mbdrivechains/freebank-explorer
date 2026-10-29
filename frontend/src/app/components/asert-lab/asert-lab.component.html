@@ -60,8 +60,8 @@
             </ng-container>
             <ng-template #forkNext>
               <div class="label">Fork block {{ rt.height }}</div>
-              <div class="big">{{ formatDifficulty(rt.nextDifficulty) }} <span class="unit">fixed</span></div>
-              <div class="sub" [class.up]="rt.nextChange > 0" [class.down]="rt.nextChange < 0">{{ rt.nextChange > 0 ? '+' : '' }}{{ rt.nextChange | number: '1.2-2' }}% on block {{ st.tipHeight }}'s</div>
+              <div class="big">{{ formatDifficulty(rt.forkDifficulty) }} <span class="unit">fixed</span></div>
+              <div class="sub" *ngIf="rt.projectedChange !== null" [class.up]="rt.projectedChange > 0" [class.down]="rt.projectedChange < 0">{{ rt.projectedChange > 0 ? '+' : '' }}{{ rt.projectedChange | number: '1.2-2' }}% on block {{ st.tipHeight }}'s<ng-container *ngIf="rt.remainingBlocks > 1">, in {{ rt.remainingBlocks | number }} blocks</ng-container></div>
               <div class="note">The first retarget, at block {{ rt.height + 288 }}, measures from it.</div>
             </ng-template>
           </ng-container>
