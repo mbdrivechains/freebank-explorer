@@ -19,18 +19,18 @@ const NORMAL_BITS = 0x1d00b446; // easynet's next bits on 2026-10-27, an ASERT v
 
 type Header = { time: number, bits: number };
 
-function nodeNextBits(chain: Header[], height: number): number {
+function nodeNextBits(chain: Header[], height: number, fork = FORK): number {
   const pindexLast = height - 1;
-  const interval = height >= FORK ? 288 : 2016;
+  const interval = height >= fork ? 288 : 2016;
   if ((pindexLast + 1) % interval !== 0) {
     return chain[pindexLast].bits; // past the ASERT anchor: no 20-minute rule
   }
   let nHeightFirst = pindexLast - (interval - 1);
-  if (FORK > 0 && pindexLast + 1 > FORK) {
-    nHeightFirst = Math.max(nHeightFirst - 1, FORK);
+  if (fork > 0 && pindexLast + 1 > fork) {
+    nHeightFirst = Math.max(nHeightFirst - 1, fork);
   }
   const nFirstBlockTime = chain[nHeightFirst].time;
-  const ecashDaa = pindexLast + 1 >= FORK;
+  const ecashDaa = pindexLast + 1 >= fork;
   const targetTimespan = ecashDaa ? interval * SPACING : 14 * 24 * 60 * 60;
   let nActualTimespan = chain[pindexLast].time - nFirstBlockTime;
   if (nActualTimespan < targetTimespan / 4) {
@@ -42,7 +42,7 @@ function nodeNextBits(chain: Header[], height: number): number {
   let bnNew = targetFromBits(chain[pindexLast - (interval - 1)].bits); // enforce_BIP94
   bnNew = ecashDaa ? bnNew * BigInt(6 * targetTimespan + nActualTimespan) / BigInt(7 * targetTimespan)
     : bnNew * BigInt(nActualTimespan) / BigInt(targetTimespan);
-  if (pindexLast + 1 === FORK) {
+  if (pindexLast + 1 === fork) {
     bnNew = targetFromBits(FORK_BITS);
   }
   if (bnNew > powLimit) {
@@ -218,5 +218,55 @@ describe('easynet 288-block rule: the figures for the tip', () => {
     expect(calcRetarget288(rule, { height: FORK + 287, timestamp: chain[FORK + 287].time, bits: chain[FORK + 287].bits },
       (h) => h === FORK + 287 ? chain[h] : undefined, [])).toBeNull();
     expect(RETARGET_TIMESPAN).toEqual(172800);
+  });
+});
+
+// easynet-4 (D-2026-10-29-5): no ASERT, genesis at 0.28 kept by blocks 1-287, the fork block at 288, the rule after it.
+describe('easynet-4: the 288-block rule from block 288, no ASERT', () => {
+  const FORK4 = 288;
+  const GENESIS_BITS = 0x1d03943d;
+  const rule4: Retarget288Rule = { height: FORK4, forkBits: FORK_BITS, powLimitBits: POW_LIMIT_BITS };
+  // two-minute blocks to the fork, then uneven windows (slow, fast, on time)
+  const pace = (h: number) => h < FORK4 ? 120 : h < 576 ? 1500 : h < 864 ? 240 : h % 7 === 0 ? 2400 : 450;
+  const chain: Header[] = [{ time: 1_793_250_719, bits: GENESIS_BITS }];
+  for (let h = 1; h < 1500; h++) {
+    chain.push({ time: chain[h - 1].time + pace(h), bits: 0 });
+    chain[h].bits = nodeNextBits(chain, h, FORK4);
+  }
+
+  test('every block\'s bits equal the node\'s: genesis\'s to 287, the fork bits at 288, retargets at 576, 864, ...', () => {
+    for (let h = 1; h < chain.length; h++) {
+      expect(retarget288Bits(rule4, h, lookup(chain))).toEqual(chain[h].bits);
+    }
+    expect(chain[287].bits).toEqual(GENESIS_BITS);
+    expect(chain[288].bits).toEqual(FORK_BITS);
+    expect(chain[576].bits).not.toEqual(FORK_BITS);
+    expect(chain[864].bits).not.toEqual(chain[576].bits);
+  });
+
+  test('from genesis the next retarget is the fork block, at a fixed difficulty', () => {
+    const at = (tipHeight: number) => calcRetarget288(rule4,
+      { height: tipHeight, timestamp: chain[tipHeight].time, bits: chain[tipHeight].bits }, lookup(chain),
+      chain.slice(Math.max(0, tipHeight - 9), tipHeight + 1).map((c, i) => ({ height: Math.max(0, tipHeight - 9) + i, timestamp: c.time })),
+      true);
+    const g = at(0);
+    expect(g).not.toBeNull();
+    expect(g?.nextBits).toEqual(GENESIS_BITS);
+    expect(g?.nextChange).toEqual(0);
+    expect(g?.retargetHeight).toEqual(288);
+    expect(g?.remainingBlocks).toEqual(288);
+    expect(g?.windowStart).toBeNull();
+    expect(g?.previousRetargetHeight).toBeNull();
+    const last = at(287);
+    expect(last?.nextBits).toEqual(FORK_BITS);
+    expect(last?.windowStart).toBeNull();
+    expect(last?.projectedChange).toBeCloseTo((difficultyFromBits(FORK_BITS) / difficultyFromBits(GENESIS_BITS) - 1) * 100, 9);
+    const after = at(300);
+    expect(after?.retargetHeight).toEqual(576);
+    expect(after?.windowStart).toEqual(288);
+    expect(after?.windowIntervals).toEqual(287);
+    expect(after?.minedIntervals).toEqual(12);
+    expect(after?.previousRetargetHeight).toEqual(288);
+    expect(at(575)?.nextBits).toEqual(chain[576].bits);
   });
 });

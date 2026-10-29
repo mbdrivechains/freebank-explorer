@@ -13,7 +13,9 @@ import { AsertBlock, AsertInfo, AsertSeries, DifficultyAdjustment, Retarget288In
 // behind its schedule since the anchor (which is what sets the difficulty). Figures for the next block come exact from
 // the backend (difficulty-adjustment.ts); the series from GET /api/v1/mining/asert. From easynet-3.2 (D-2026-10-27-1,
 // block 4032) eCash mainnet's 288-block rule replaces ASERT: the same page then shows that rule's next retarget, each
-// block against the rule's bits and where the chain stands within the window the next retarget measures.
+// block against the rule's bits and where the chain stands within the window the next retarget measures. easynet-4
+// (D-2026-10-29-5) has no ASERT: genesis's difficulty to block 287, the fork block at 288, then the rule; the page shows
+// the rule's figures from genesis (the fork block as the first retarget) and no 20-minute rule.
 
 const SPANS = [144, 432, 1008, 2016];
 const WINDOWS = [6, 36, 144];
@@ -23,7 +25,8 @@ const COLORS = {
   hashrate: ['#FDD835', '#FFB300', '#FB8C00'], offset: '#1bd8f4', window: '#8BC34A',
 };
 
-/** Which rule sets a block's difficulty: the 2016-block rule up to the anchor, ASERT, then the 288-block rule. */
+/** Which rule sets a block's difficulty: the 2016-block rule up to the anchor, ASERT, then the 288-block rule (from
+ *  genesis when there is no ASERT: blocks before the fork block keep their parent's). */
 type Rule = 'pre' | 'asert' | 'r288';
 
 interface Row extends AsertBlock {
@@ -128,9 +131,10 @@ export class AsertLabComponent implements OnInit, OnDestroy {
   }
 
   /** Whether the next block may still be mined at the minimum difficulty: the 20-minute rule ends at the ASERT anchor
-   *  (easynet-3.1, 2026-10-13); no block above it may be. */
+   *  (easynet-3.1, 2026-10-13); no block above it may be. easynet-4 has none at all (the 288-block rule, no ASERT). */
   twentyMinuteRule(): boolean {
-    return !!this.stats && (this.stats.anchorHeight <= 0 || this.stats.tipHeight < this.stats.anchorHeight);
+    return !!this.stats && !(this.stats.anchorHeight <= 0 && this.stats.retarget288Height > 0)
+      && (this.stats.anchorHeight <= 0 || this.stats.tipHeight < this.stats.anchorHeight);
   }
 
   /** Seconds until a block may be mined at the minimum difficulty (20 minutes after the tip's timestamp); <= 0: now. */
@@ -163,7 +167,7 @@ export class AsertLabComponent implements OnInit, OnDestroy {
     const last = all.length - 1;
     const tip = all[last];
     const r288 = data.retarget288Height || 0;
-    const ruleAt = (height: number): Rule => r288 > 0 && height >= r288 ? 'r288'
+    const ruleAt = (height: number): Rule => r288 > 0 && (height >= r288 || data.anchorHeight <= 0) ? 'r288'
       : data.anchorHeight > 0 && height > data.anchorHeight ? 'asert' : 'pre';
     const nextRule = tip ? ruleAt(tip.height + 1) : 'pre';
     const asertActive = !!data.anchor && !!tip && tip.height > data.anchorHeight && nextRule === 'asert';

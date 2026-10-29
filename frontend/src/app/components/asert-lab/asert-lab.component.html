@@ -20,7 +20,7 @@
               {{ rt.nextChange > 0 ? '▲' : '▼' }} {{ (rt.nextChange >= 0 ? rt.nextChange : -rt.nextChange) | number: '1.2-4' }}% on block {{ st.tipHeight }}'s
             </div>
             <ng-template #sameBits><div class="sub">The same as block {{ st.tipHeight }}'s</div></ng-template>
-            <div class="note" *ngIf="rt.windowStart === null">Block {{ rt.height }} carries a fixed difficulty, whatever the last ASERT blocks took. Then a retarget every 288 blocks.</div>
+            <div class="note" *ngIf="rt.windowStart === null">Block {{ rt.height }} carries a fixed difficulty, whatever the blocks before it took. Then a retarget every 288 blocks.</div>
             <div class="note" *ngIf="rt.windowStart !== null">Changes only every 288 blocks; next at block {{ rt.retargetHeight }}, in {{ rt.remainingBlocks | number }} {{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }}.</div>
           </ng-container>
           <ng-template #waiting><div class="big">–</div></ng-template>
@@ -111,7 +111,7 @@
     <div class="card-body">
       <div class="chart" *browserOnly echarts [initOpts]="chartInitOptions" [options]="chartOptions" [style]="{opacity: isLoading ? 0.5 : 1}"></div>
       <div class="text-center loading" *ngIf="isLoading"><div class="spinner-border text-light"></div></div>
-      <div class="text-center" *ngIf="error">The ASERT series could not be loaded.</div>
+      <div class="text-center" *ngIf="error">The difficulty series could not be loaded.</div>
       <div class="note mt-1" *ngIf="stats">{{ stats.span }} blocks.</div>
     </div>
   </div>
