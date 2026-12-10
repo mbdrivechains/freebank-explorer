@@ -201,7 +201,7 @@ const defaults: IConfig = {
     'INITIAL_BLOCKS_AMOUNT': 8,
     'MEMPOOL_BLOCKS_AMOUNT': 8,
     'INDEXING_BLOCKS_AMOUNT': 11000, // 0 = disable indexing, -1 = index all blocks
-    'ASERT_ANCHOR_HEIGHT': 0, // easynet: ASERT sets the difficulty of every block above this height; 0 = no ASERT
+    'ASERT_ANCHOR_HEIGHT': 0, // easynet: ASERT sets the difficulty of every block above this height; 0 = the block before the node's ecx_asert_height (getblockchaininfo), or no ASERT when the node has none
     'ASERT_HALF_LIFE': 172800, // easynet: ASERT half-life in seconds (two days, as on eCash)
     'ASERT_POW_LIMIT_BITS': 0, // easynet: the node's powLimit as compact bits (decimal); 0 = the genesis block's bits
     'RETARGET288_HEIGHT': 0, // easynet: from this height eCash's 288-block retarget replaces ASERT (the node's EcashHeight); 0 = never

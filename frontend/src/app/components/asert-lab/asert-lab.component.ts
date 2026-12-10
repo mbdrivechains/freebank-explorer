@@ -4,7 +4,7 @@ import { catchError, debounceTime, distinctUntilChanged, map, switchMap } from '
 import { EChartsOption } from '@app/graphs/echarts';
 import { ApiService } from '@app/services/api.service';
 import { StateService } from '@app/services/state.service';
-import { difficultyFromBits, formatDifficulty, formatDuration, formatHashrate } from '@app/shared/asert.utils';
+import { difficultyFromBits, difficultyRuleAt, formatDifficulty, formatDuration, formatHashrate, DifficultyRule } from '@app/shared/asert.utils';
 import { AsertBlock, AsertInfo, AsertSeries, DifficultyAdjustment, Retarget288Info } from '@interfaces/node-api.interface';
 
 // easynet: the ASERT page, on top of the mining dashboard. easynet is for trying ASERT live (Michael, 2026-10-12: "we
@@ -15,7 +15,9 @@ import { AsertBlock, AsertInfo, AsertSeries, DifficultyAdjustment, Retarget288In
 // block 4032) eCash mainnet's 288-block rule replaces ASERT: the same page then shows that rule's next retarget, each
 // block against the rule's bits and where the chain stands within the window the next retarget measures. easynet-4
 // (D-2026-10-29-5) has no ASERT: genesis's difficulty to block 287, the fork block at 288, then the rule; the page shows
-// the rule's figures from genesis (the fork block as the first retarget) and no 20-minute rule.
+// the rule's figures from genesis (the fork block as the first retarget) and no 20-minute rule. easynet-4.2
+// (D-2026-12-10-2) takes eCash's ASERT (PR #6) from the node's ecx_asert_height (6,624 planned): the rule up to the
+// anchor (the block before it), then ASERT; the page counts down to it in the rule's last window.
 
 const SPANS = [144, 432, 1008, 2016];
 const WINDOWS = [6, 36, 144];
@@ -25,9 +27,10 @@ const COLORS = {
   hashrate: ['#FDD835', '#FFB300', '#FB8C00'], offset: '#1bd8f4', window: '#8BC34A',
 };
 
-/** Which rule sets a block's difficulty: the 2016-block rule up to the anchor, ASERT, then the 288-block rule (from
- *  genesis when there is no ASERT: blocks before the fork block keep their parent's). */
-type Rule = 'pre' | 'asert' | 'r288';
+/** Which rule sets a block's difficulty (difficultyRuleAt): easynet-3, the 2016-block rule up to the anchor, ASERT,
+ *  then the 288-block rule; easynet-4, the rule from genesis (blocks before the fork block keep their parent's);
+ *  easynet-4.2, the same up to the anchor, then ASERT. */
+type Rule = DifficultyRule;
 
 interface Row extends AsertBlock {
   change: number | null;     // percent vs the previous block's difficulty
@@ -42,6 +45,7 @@ interface Stats {
   asertActive: boolean;
   blocksToAsert: number;
   retarget288Height: number; // 0: none
+  asertAfter288: boolean;    // easynet-4.2: ASERT follows the 288-block rule (anchor at or above the rule's height)
   nextRule: Rule;            // the rule for the next block
   blocksToRetarget288: number;
   hashrates: { window: number, value: number | null }[];
@@ -133,7 +137,7 @@ export class AsertLabComponent implements OnInit, OnDestroy {
   /** Whether the next block may still be mined at the minimum difficulty: the 20-minute rule ends at the ASERT anchor
    *  (easynet-3.1, 2026-10-13); no block above it may be. easynet-4 has none at all (the 288-block rule, no ASERT). */
   twentyMinuteRule(): boolean {
-    return !!this.stats && !(this.stats.anchorHeight <= 0 && this.stats.retarget288Height > 0)
+    return !!this.stats && !(this.stats.retarget288Height > 0 && (this.stats.anchorHeight <= 0 || this.stats.asertAfter288))
       && (this.stats.anchorHeight <= 0 || this.stats.tipHeight < this.stats.anchorHeight);
   }
 
@@ -167,10 +171,11 @@ export class AsertLabComponent implements OnInit, OnDestroy {
     const last = all.length - 1;
     const tip = all[last];
     const r288 = data.retarget288Height || 0;
-    const ruleAt = (height: number): Rule => r288 > 0 && (height >= r288 || data.anchorHeight <= 0) ? 'r288'
-      : data.anchorHeight > 0 && height > data.anchorHeight ? 'asert' : 'pre';
+    const ruleAt = (height: number): Rule => difficultyRuleAt(height, data.anchorHeight, r288);
+    const asertAfter288 = data.anchorHeight > 0 && r288 > 0 && data.anchorHeight >= r288;
     const nextRule = tip ? ruleAt(tip.height + 1) : 'pre';
-    const asertActive = !!data.anchor && !!tip && tip.height > data.anchorHeight && nextRule === 'asert';
+    // from the anchor as the tip on (its next block is ASERT's first)
+    const asertActive = !!data.anchor && !!tip && tip.height >= data.anchorHeight && nextRule === 'asert';
     this.lastDifficulty = tip ? tip.difficulty : null;
 
     this.stats = tip ? {
@@ -180,6 +185,7 @@ export class AsertLabComponent implements OnInit, OnDestroy {
       asertActive,
       blocksToAsert: Math.max(0, data.anchorHeight + 1 - tip.height),
       retarget288Height: r288,
+      asertAfter288,
       nextRule,
       blocksToRetarget288: r288 > 0 ? Math.max(0, r288 - tip.height) : 0,
       hashrates: WINDOWS.map((k) => ({ window: k, value: hashrateAt(last, k) })),
@@ -204,14 +210,16 @@ export class AsertLabComponent implements OnInit, OnDestroy {
     // dashed: where ASERT and the 288-block rule start; dotted: each retarget of the 288-block rule after its first block
     const inView = (h: number) => visible.length && h >= visible[0].height && h <= visible[visible.length - 1].height;
     const marks: object[] = [];
-    if (data.anchorHeight > 0 && inView(data.anchorHeight)) {
-      marks.push({ xAxis: String(data.anchorHeight), label: { formatter: 'ASERT from here', color: '#aaa' } });
+    const asertMark = asertAfter288 ? data.anchorHeight + 1 : data.anchorHeight; // easynet-4.2: at ASERT's first block
+    if (data.anchorHeight > 0 && inView(asertMark)) {
+      marks.push({ xAxis: String(asertMark), label: { formatter: 'ASERT from here', color: '#aaa' } });
     }
     if (r288 > 0 && inView(r288)) {
       marks.push({ xAxis: String(r288), label: { formatter: '288-block rule from here', color: '#aaa' } });
     }
     if (r288 > 0 && visible.length) {
-      for (let h = Math.max(r288 + 288, Math.ceil(visible[0].height / 288) * 288); h <= visible[visible.length - 1].height; h += 288) {
+      const lastRetarget = asertAfter288 ? Math.min(data.anchorHeight, visible[visible.length - 1].height) : visible[visible.length - 1].height;
+      for (let h = Math.max(r288 + 288, Math.ceil(visible[0].height / 288) * 288); h <= lastRetarget; h += 288) {
         marks.push({ xAxis: String(h), label: { show: false }, lineStyle: { color: '#666', type: 'dotted' as const } });
       }
     }

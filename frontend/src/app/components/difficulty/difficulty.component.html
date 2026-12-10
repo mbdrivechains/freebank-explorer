@@ -39,8 +39,11 @@
         <!-- easynet-3.2: from the 288-block rule's height the difficulty changes every 288 blocks (eCash's rule) -->
         <ng-container *ngIf="epochData.retarget as rt">
           <div class="asert-line">
+            <ng-container *ngIf="rt.endHeight; else ruleGoesOn">Every 288 blocks since block {{ rt.height }}; ASERT from block {{ rt.endHeight }}</ng-container>
+            <ng-template #ruleGoesOn>
             <ng-container *ngIf="rt.windowStart !== null; else forkNext">Every 288 blocks since block {{ rt.height }} (eCash's rule)</ng-container>
             <ng-template #forkNext>eCash's 288-block rule from block {{ rt.height }}</ng-template>
+            </ng-template>
             &middot; <a [routerLink]="['/mining' | relativeUrl]">details</a>
           </div>
           <div class="difficulty-stats">
@@ -56,9 +59,9 @@
                   {{ rt.projectedChange | absolute | number: '1.2-2' }}
                   <span class="symbol">%</span>
                 </ng-container>
-                <ng-template #noEstimate>–</ng-template>
+                <ng-template #noEstimate>{{ rt.endHeight ? 'ASERT' : '–' }}</ng-template>
               </div>
-              <div class="symbol">At block {{ rt.retargetHeight }}</div>
+              <div class="symbol">{{ rt.endHeight ? 'From' : 'At' }} block {{ rt.retargetHeight }}</div>
             </div>
             <div class="item">
               <div class="card-text"><app-time kind="until" [time]="rt.estimatedRetargetTime" [fastRender]="true" [precision]="1"></app-time></div>

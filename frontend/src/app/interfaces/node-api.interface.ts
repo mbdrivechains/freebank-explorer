@@ -62,6 +62,7 @@ export interface DifficultyAdjustment {
   expectedBlocks: number;
   asert?: AsertInfo | null; // easynet: above the ASERT anchor, the per-block difficulty (the fields above are then moot)
   retarget?: Retarget288Info | null; // easynet: from the 288-block rule's height, its next retarget (the same)
+  asertHeight?: number;          // easynet-4.2: ASERT's first block when one is set (the node's ecx_asert_height), else 0
 }
 
 /** easynet: ASERT figures for the tip (backend difficulty-adjustment.ts, exact as consensus computes them). */
@@ -98,6 +99,8 @@ export interface Retarget288Info {
   estimatedRetargetTime: number;  // ms
   timeAvg: number;                // ms
   timeAvgBlocks: number;
+  endHeight?: number;             // easynet-4.2: ASERT's first block when the rule ends before its next retarget
+                                  // (retargetHeight is then that block, projectedChange null); 0 otherwise
 }
 
 /** easynet: one block of the ASERT page's series (GET /api/v1/mining/asert). */

@@ -95,6 +95,11 @@ describe('easynet ASERT', () => {
     expect(a?.scheduleOffset).toBeLessThan(0); // 60-second blocks: ahead of schedule, so the difficulty rose
     expect(a?.timeAvgBlocks).toEqual(8);
     expect(a?.timeAvg).toEqual(Math.round((at(41)[1] - at(33)[1]) / 8 * 1000));
-    expect(calcAsert(anchor, HALF_LIFE, [{ height: 20, timestamp: at(20)[1] }])).toBeNull(); // not above the anchor
+    // below the anchor nothing; with the anchor as the tip, the first ASERT block (easynet-4.2: the anchor is then the
+    // 288-block rule's last block, so its own bits are the tip's difficulty)
+    expect(calcAsert(anchor, HALF_LIFE, [{ height: 19, timestamp: at(19)[1] }])).toBeNull();
+    const first = calcAsert(anchor, HALF_LIFE, [{ height: 19, timestamp: at(19)[1] }, { height: 20, timestamp: at(20)[1] }]);
+    expect(first?.nextBits).toEqual(at(21)[2]);
+    sameDifficulty(first?.tipDifficulty, at(20)[3]);
   });
 });

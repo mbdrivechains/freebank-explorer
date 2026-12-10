@@ -549,6 +549,7 @@ export interface IDifficultyAdjustment {
   expectedBlocks: number;
   asert?: AsertInfo | null; // easynet: the per-block difficulty above the ASERT anchor
   retarget?: Retarget288Info | null; // easynet: from the 288-block rule's height, its next retarget
+  asertHeight?: number; // easynet-4.2: ASERT's first block when one is set (the node's ecx_asert_height), else 0
 }
 
 export interface IndexedDifficultyAdjustment {

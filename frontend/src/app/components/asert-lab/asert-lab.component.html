@@ -2,7 +2,7 @@
 <div class="asert-lab">
   <div class="d-flex flex-wrap align-items-baseline justify-content-between mb-2">
     <div class="main-title" *ngIf="stats?.nextRule !== 'r288'; else r288Title">ASERT difficulty, live</div>
-    <ng-template #r288Title><div class="main-title">Difficulty, live: eCash's 288-block rule</div></ng-template>
+    <ng-template #r288Title><div class="main-title">Difficulty, live: eCash's 288-block rule<ng-container *ngIf="retarget?.endHeight">, ASERT from block {{ retarget.endHeight }}</ng-container></div></ng-template>
     <div class="btn-group btn-group-toggle">
       <button *ngFor="let s of spans" type="button" class="btn btn-primary btn-sm" [class.active]="(span$ | async) === s" (click)="setSpan(s)">{{ s }} blocks</button>
     </div>
@@ -21,7 +21,8 @@
             </div>
             <ng-template #sameBits><div class="sub">The same as block {{ st.tipHeight }}'s</div></ng-template>
             <div class="note" *ngIf="rt.windowStart === null">Block {{ rt.height }} carries a fixed difficulty, whatever the blocks before it took. Then a retarget every 288 blocks.</div>
-            <div class="note" *ngIf="rt.windowStart !== null">Changes only every 288 blocks; next at block {{ rt.retargetHeight }}, in {{ rt.remainingBlocks | number }} {{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }}.</div>
+            <div class="note" *ngIf="rt.windowStart !== null && !rt.endHeight">Changes only every 288 blocks; next at block {{ rt.retargetHeight }}, in {{ rt.remainingBlocks | number }} {{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }}.</div>
+            <div class="note" *ngIf="rt.endHeight">The 288-block rule's last block is {{ rt.endHeight - 1 }}; ASERT sets every block's difficulty from block {{ rt.endHeight }}, in {{ rt.remainingBlocks | number }} {{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }}.</div>
           </ng-container>
           <ng-template #waiting><div class="big">–</div></ng-template>
         </ng-container>
@@ -33,7 +34,8 @@
             {{ asert.nextChange > 0 ? '▲' : asert.nextChange < 0 ? '▼' : '' }} {{ (asert.nextChange >= 0 ? asert.nextChange : -asert.nextChange) | number: '1.2-4' }}% on block {{ st.tipHeight }}'s
           </div>
           <div class="note">Fixed once block {{ st.tipHeight }} is known: ASERT reads only its parent's time and height.</div>
-          <div class="note" *ngIf="st.retarget288Height > 0">ASERT ends at block {{ st.retarget288Height - 1 }}; eCash's 288-block rule from block {{ st.retarget288Height }}, in {{ st.blocksToRetarget288 | number }} {{ st.blocksToRetarget288 === 1 ? 'block' : 'blocks' }}.</div>
+          <div class="note" *ngIf="st.retarget288Height > 0 && !st.asertAfter288">ASERT ends at block {{ st.retarget288Height - 1 }}; eCash's 288-block rule from block {{ st.retarget288Height }}, in {{ st.blocksToRetarget288 | number }} {{ st.blocksToRetarget288 === 1 ? 'block' : 'blocks' }}.</div>
+          <div class="note" *ngIf="st.asertAfter288">eCash's ASERT since block {{ st.anchorHeight + 1 }}; the 288-block rule up to block {{ st.anchorHeight }}.</div>
         </ng-container>
         <ng-template #preAsert>
           <div class="label">ASERT starts at block {{ st.anchorHeight + 1 }}</div>
@@ -49,6 +51,7 @@
       <div class="card"><div class="card-body">
         <ng-container *ngIf="st.nextRule === 'r288'; else asertSchedule">
           <ng-container *ngIf="retarget as rt; else noWindow">
+            <ng-container *ngIf="!rt.endHeight; else asertNextUp">
             <ng-container *ngIf="rt.windowStart !== null; else forkNext">
               <div class="label">Retarget at block {{ rt.retargetHeight }}</div>
               <div class="big" *ngIf="rt.projectedChange !== null; else noWindowYet" [class.up]="rt.projectedChange > 0" [class.down]="rt.projectedChange < 0">
@@ -63,6 +66,13 @@
               <div class="big">{{ formatDifficulty(rt.forkDifficulty) }} <span class="unit">fixed</span></div>
               <div class="sub" *ngIf="rt.projectedChange !== null" [class.up]="rt.projectedChange > 0" [class.down]="rt.projectedChange < 0">{{ rt.projectedChange > 0 ? '+' : '' }}{{ rt.projectedChange | number: '1.2-2' }}% on block {{ st.tipHeight }}'s<ng-container *ngIf="rt.remainingBlocks > 1">, in {{ rt.remainingBlocks | number }} blocks</ng-container></div>
               <div class="note">The first retarget, at block {{ rt.height + 288 }}, measures from it.</div>
+            </ng-template>
+            </ng-container>
+            <ng-template #asertNextUp>
+              <div class="label">ASERT from block {{ rt.endHeight }}</div>
+              <div class="big">{{ rt.remainingBlocks | number }} <span class="unit">{{ rt.remainingBlocks === 1 ? 'block' : 'blocks' }} to go</span></div>
+              <div class="sub">eCash's ASERT, as on eCash mainnet: no more retargets every 288 blocks</div>
+              <div class="note">Block {{ rt.endHeight - 1 }} is the anchor: ASERT's schedule counts from its parent, block {{ rt.endHeight - 2 }}. Each block then needs half or double the difficulty for every {{ halfLife / 86400 | number: '1.0-1' }} days the chain runs behind or ahead of 10-minute blocks.</div>
             </ng-template>
           </ng-container>
           <ng-template #noWindow><div class="label">The 288-block rule</div><div class="big">–</div></ng-template>

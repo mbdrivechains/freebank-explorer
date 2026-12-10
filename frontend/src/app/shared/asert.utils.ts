@@ -2,6 +2,22 @@ import { selectPowerOfTen } from '@app/bitcoin.utils';
 
 // easynet: number formats for the ASERT figures (the mining page's ASERT section and both difficulty cards).
 
+/** Which rule sets a block's difficulty: the 2016-block rule ('pre'), ASERT, or eCash's 288-block rule. */
+export type DifficultyRule = 'pre' | 'asert' | 'r288';
+
+/** The backend's difficultyRuleAt (difficulty-adjustment.ts), for the ASERT anchor (0: none) and the 288-block rule's
+ *  height (0: none). easynet-3: ASERT above the anchor until the rule's height (anchor below it); easynet-4 and 4.2
+ *  (D-2026-12-10-2): the rule from genesis up to the anchor, then ASERT. */
+export function difficultyRuleAt(height: number, anchorHeight: number, retarget288Height: number): DifficultyRule {
+  if (anchorHeight > 0 && (retarget288Height <= 0 || anchorHeight < retarget288Height)) {
+    return retarget288Height > 0 && height >= retarget288Height ? 'r288' : height > anchorHeight ? 'asert' : 'pre';
+  }
+  if (anchorHeight > 0 && height > anchorHeight) {
+    return 'asert';
+  }
+  return retarget288Height > 0 ? 'r288' : 'pre';
+}
+
 /** Core's GetDifficulty for an nBits. */
 export function difficultyFromBits(bits: number): number {
   let shift = (bits >>> 24) & 0xff;

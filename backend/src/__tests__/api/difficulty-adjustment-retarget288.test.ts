@@ -1,6 +1,6 @@
 import {
-  bitsFromTarget, calcRetarget288, dampedBits, difficultyFromBits, retarget288Bits, retargetWindowStart, targetFromBits,
-  HeaderAt, Retarget288Rule, RETARGET_TIMESPAN,
+  asertBits, bitsFromTarget, calcAsert, calcRetarget288, dampedBits, difficultyFromBits, difficultyRuleAt, retarget288Bits,
+  retarget288FromGenesis, retargetWindowStart, targetFromBits, AsertAnchor, HeaderAt, Retarget288Rule, RETARGET_TIMESPAN,
 } from '../../api/difficulty-adjustment';
 
 // easynet-3.2: eCash mainnet's 288-block rule from block 4032 (D-2026-10-27-1), as the node computes it. The cases are
@@ -272,4 +272,147 @@ describe('easynet-4: the 288-block rule from block 288, no ASERT', () => {
     expect(after?.previousRetargetHeight).toEqual(288);
     expect(at(575)?.nextBits).toEqual(chain[576].bits);
   });
+});
+
+// easynet-4.2 (D-2026-12-10-2): eCash's ASERT (PR #6) replaces the 288-block rule at the node's ecx_asert_height
+// (6,624 planned). `pr6Bits` is a line-by-line copy of PR #6's CalculateASERTTarget (ecash/easynet-asert 8d3b24027d,
+// src/pow.cpp): the mantissa product, the 256-half-life bounds and the clamp to the FULL powLimit (easynet's
+// 2^232 - 1, not its compact form), so it checks asertBits independently.
+const EASYNET_POW_LIMIT = (1n << 232n) - 1n;
+function pr6Bits(anchorBits: number, timeDiff: number, heightDiff: number): number {
+  const anchorTarget = targetFromBits(anchorBits);
+  const halfLife = 2n * 24n * 60n * 60n;
+  const radix = 1n << 16n;
+  const expected = 600n * (BigInt(heightDiff) + 1n);
+  const td = BigInt(timeDiff);
+  if (td >= expected + 256n * halfLife) {
+    return bitsFromTarget(EASYNET_POW_LIMIT);
+  }
+  if (td <= expected - 256n * halfLife) {
+    return bitsFromTarget(1n);
+  }
+  const exponent = (td - expected) * radix / halfLife; // BigInt division truncates toward zero, as C++
+  const frac = BigInt.asUintN(16, exponent);
+  const factor = radix + ((195766423245049n * frac + 971821376n * frac * frac + 5127n * frac * frac * frac + (1n << 47n)) >> 48n);
+  const anchorShift = Math.max(0, anchorTarget.toString(2).length - 23);
+  const mantissa = anchorTarget >> BigInt(anchorShift);
+  let target = mantissa * factor;
+  const shift = Number(exponent >> 16n) + anchorShift - 16;
+  if (shift < 0) {
+    target >>= BigInt(-shift);
+  } else {
+    if (shift >= 256 || target > (EASYNET_POW_LIMIT >> BigInt(shift))) {
+      return bitsFromTarget(EASYNET_POW_LIMIT);
+    }
+    target <<= BigInt(shift);
+  }
+  return bitsFromTarget(target < 1n ? 1n : target > EASYNET_POW_LIMIT ? EASYNET_POW_LIMIT : target);
+}
+
+describe('easynet-4.2: the 288-block rule from block 288, then eCash\'s ASERT', () => {
+  const FORK4 = 288;
+  const GENESIS_BITS = 0x1d03943d;
+  const rule4: Retarget288Rule = { height: FORK4, forkBits: FORK_BITS, powLimitBits: POW_LIMIT_BITS };
+  // ASERT_H is the node's ecx_asert_height; easynet's real one is 6,624 = 23 x 288: here 1,152 = 4 x 288 (the rule
+  // would also retarget there) and 1,000 (inside a window)
+  const build = (asertHeight: number, length: number, pace: (h: number) => number): Header[] => {
+    const chain: Header[] = [{ time: 1_793_250_719, bits: GENESIS_BITS }];
+    for (let h = 1; h < length; h++) {
+      chain.push({ time: chain[h - 1].time + pace(h), bits: 0 });
+      chain[h].bits = h < asertHeight ? nodeNextBits(chain, h, FORK4)
+        : pr6Bits(chain[asertHeight - 1].bits, chain[h - 1].time - chain[asertHeight - 2].time, (h - 1) - (asertHeight - 1));
+    }
+    return chain;
+  };
+  // the rule's windows uneven; under ASERT fast blocks, slow ones, a 40-day stall (to the proof-of-work limit), then on time
+  const pace = (h: number) => h < 288 ? 120 : h < 576 ? 1500 : h < 864 ? 240 : h < 1152 ? (h % 7 === 0 ? 2400 : 450)
+    : h < 1300 ? 30 : h < 1400 ? 3000 : h === 1400 ? 40 * 86400 : 600;
+  const anchorOf = (chain: Header[], asertHeight: number): AsertAnchor => ({
+    height: asertHeight - 1, hash: '', bits: chain[asertHeight - 1].bits, parentTime: chain[asertHeight - 2].time,
+    powLimitBits: POW_LIMIT_BITS,
+  });
+  const recentTo = (chain: Header[], tip: number) =>
+    chain.slice(Math.max(0, tip - 9), tip + 1).map((c, i) => ({ height: Math.max(0, tip - 9) + i, timestamp: c.time }));
+  const tipOf = (chain: Header[], tip: number) => ({ height: tip, timestamp: chain[tip].time, bits: chain[tip].bits });
+
+  test('which rule sets each block, in both orders', () => {
+    // easynet-4.2: the rule from genesis up to the anchor, ASERT above it
+    expect([1, 287, 288, 6336, 6623].map((h) => difficultyRuleAt(h, 6623, 288))).toEqual(['r288', 'r288', 'r288', 'r288', 'r288']);
+    expect([6624, 6625, 100000].map((h) => difficultyRuleAt(h, 6623, 288))).toEqual(['asert', 'asert', 'asert']);
+    expect(retarget288FromGenesis(6623, 288)).toBe(true);
+    // easynet-4: the rule from genesis, no ASERT
+    expect([1, 288, 6624].map((h) => difficultyRuleAt(h, 0, 288))).toEqual(['r288', 'r288', 'r288']);
+    expect(retarget288FromGenesis(0, 288)).toBe(true);
+    // easynet-3.2: the 2016-block rule to the anchor, ASERT, then the rule from 4032
+    expect([2016, 2017, 4031, 4032].map((h) => difficultyRuleAt(h, 2016, 4032))).toEqual(['pre', 'asert', 'asert', 'r288']);
+    expect(retarget288FromGenesis(2016, 4032)).toBe(false);
+    // ASERT alone, and neither
+    expect([2016, 2017].map((h) => difficultyRuleAt(h, 2016, 0))).toEqual(['pre', 'asert']);
+    expect(difficultyRuleAt(5, 0, 0)).toEqual('pre');
+  });
+
+  test('asertBits equals PR #6\'s own arithmetic, easynet\'s full powLimit included', () => {
+    const anchorBits = [0x1d00b395, 0x1d03943d, 0x1e00ffff, 0x1c0fffff, 0x1b04b2f0];
+    const offsets = [-60 * 86400, -3 * 86400, -172800, -86401, -600, -1, 0, 1, 599, 600, 86400, 172800, 9 * 86400, 60 * 86400, 600 * 86400];
+    for (const bits of anchorBits) {
+      const anchor: AsertAnchor = { height: 6623, hash: '', bits, parentTime: 1_800_000_000, powLimitBits: POW_LIMIT_BITS };
+      for (const heightDiff of [0, 1, 287, 5000]) {
+        for (const off of offsets) {
+          const timeDiff = 600 * (heightDiff + 1) + off;
+          expect(asertBits(anchor, 6624 + heightDiff, anchor.parentTime + timeDiff, 172800)).toEqual(pr6Bits(bits, timeDiff, heightDiff));
+        }
+      }
+    }
+  });
+
+  for (const ASERT_H of [1152, 1000]) {
+    test(`ASERT from ${ASERT_H}: every block's bits come from the rule that sets it`, () => {
+      const chain = build(ASERT_H, 1600, pace);
+      const anchor = anchorOf(chain, ASERT_H);
+      let limitHit = false;
+      for (let h = 1; h < chain.length; h++) {
+        const which = difficultyRuleAt(h, ASERT_H - 1, FORK4);
+        expect(which).toEqual(h < ASERT_H ? 'r288' : 'asert');
+        const bits = which === 'r288' ? retarget288Bits(rule4, h, lookup(chain)) : asertBits(anchor, h, chain[h - 1].time, 172800);
+        expect(bits).toEqual(chain[h].bits);
+        limitHit = limitHit || chain[h].bits === POW_LIMIT_BITS;
+      }
+      expect(limitHit).toBe(true); // the stall reached the clamp
+      // the anchor's bits are the rule's: the rule's last retarget before it changed them
+      expect(chain[864].bits).not.toEqual(chain[863].bits);
+    });
+
+    test(`ASERT from ${ASERT_H}: the figures for each tip switch from the rule to ASERT at the anchor`, () => {
+      const chain = build(ASERT_H, 1600, pace);
+      const anchor = anchorOf(chain, ASERT_H);
+      const end = ASERT_H;
+      // a window the rule finishes: its retarget as before
+      const early = calcRetarget288(rule4, tipOf(chain, 800), lookup(chain), recentTo(chain, 800), true, end);
+      expect(early?.retargetHeight).toEqual(864);
+      expect(early?.endHeight).toEqual(0);
+      expect(early?.projectedChange).not.toBeNull();
+      // the window ASERT cuts short: no retarget, ASERT's first block instead
+      const last = calcRetarget288(rule4, tipOf(chain, ASERT_H - 50), lookup(chain), recentTo(chain, ASERT_H - 50), true, end);
+      expect(last?.retargetHeight).toEqual(ASERT_H);
+      expect(last?.remainingBlocks).toEqual(50);
+      expect(last?.endHeight).toEqual(ASERT_H);
+      expect(last?.projectedChange).toBeNull();
+      expect(last?.nextBits).toEqual(chain[ASERT_H - 49].bits);
+      expect(last?.windowStart).toEqual(retargetWindowStart(rule4, Math.ceil((ASERT_H - 49) / 288) * 288));
+      const beforeAnchor = calcRetarget288(rule4, tipOf(chain, ASERT_H - 2), lookup(chain), recentTo(chain, ASERT_H - 2), true, end);
+      expect(beforeAnchor?.nextBits).toEqual(chain[ASERT_H - 1].bits);
+      expect(beforeAnchor?.remainingBlocks).toEqual(2);
+      // from the anchor on the rule has no figures; ASERT's next block is the node's
+      expect(calcRetarget288(rule4, tipOf(chain, ASERT_H - 1), lookup(chain), recentTo(chain, ASERT_H - 1), true, end)).toBeNull();
+      const atAnchor = calcAsert(anchor, 172800, recentTo(chain, ASERT_H - 1), 0);
+      expect(atAnchor?.nextBits).toEqual(chain[ASERT_H].bits);
+      expect(atAnchor?.tipDifficulty).toEqual(difficultyFromBits(chain[ASERT_H - 1].bits));
+      expect(atAnchor?.endHeight).toEqual(0);
+      for (let tip = ASERT_H; tip < chain.length - 1; tip++) {
+        const a = calcAsert(anchor, 172800, recentTo(chain, tip), 0);
+        expect(a?.nextBits).toEqual(chain[tip + 1].bits);
+        expect(a?.tipDifficulty).toEqual(difficultyFromBits(chain[tip].bits));
+      }
+    });
+  }
 });

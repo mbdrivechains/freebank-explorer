@@ -28,19 +28,22 @@
             <div class="symbol"><app-time kind="until" [time]="rt.estimatedRetargetTime" [fastRender]="true" [precision]="1"></app-time></div>
           </div>
           <div class="item">
-            <h5 class="card-title">{{ rt.windowStart === null ? 'Fork block' : 'Estimate' }}</h5>
+            <h5 class="card-title">{{ rt.endHeight ? 'Next' : rt.windowStart === null ? 'Fork block' : 'Estimate' }}</h5>
             <div class="card-text" [ngStyle]="{'color': rt.projectedChange > 0 ? 'var(--green)' : rt.projectedChange < 0 ? 'var(--red)' : 'var(--transparent-fg)'}">
               <ng-container *ngIf="rt.projectedChange !== null; else noEstimate">
                 <fa-icon *ngIf="rt.projectedChange > 0" class="retarget-sign" [icon]="['fas', 'caret-up']" [fixedWidth]="true"></fa-icon>
                 <fa-icon *ngIf="rt.projectedChange < 0" class="retarget-sign" [icon]="['fas', 'caret-down']" [fixedWidth]="true"></fa-icon>
                 {{ rt.projectedChange | absolute | number: '1.2-2' }} <span class="symbol">%</span>
               </ng-container>
-              <ng-template #noEstimate>–</ng-template>
+              <ng-template #noEstimate>{{ rt.endHeight ? 'ASERT' : '–' }}</ng-template>
             </div>
+            <div class="symbol" *ngIf="rt.endHeight; else previousOrRule">from block {{ rt.endHeight }}</div>
+            <ng-template #previousOrRule>
             <div class="symbol" *ngIf="rt.previousChange !== null; else ruleName">
               Previous: <span [ngStyle]="{'color': rt.previousChange > 0 ? 'var(--green)' : rt.previousChange < 0 ? 'var(--red)' : 'var(--transparent-fg)'}">{{ rt.previousChange > 0 ? '+' : '' }}{{ rt.previousChange | number: '1.2-2' }}</span> %
             </div>
             <ng-template #ruleName><div class="symbol">288-block rule</div></ng-template>
+            </ng-template>
           </div>
           <div class="item" *ngIf="showProgress">
             <h5 class="card-title">Current Period</h5>

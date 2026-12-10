@@ -22,8 +22,11 @@
     <p>
       easynet is a public test chain on eCash rules, mined with CPUs from its own genesis block. Its coins have no
       value, and the chain may be reset. It is for testing wallets, mining, drivechain withdrawals and difficulty rules.
-      The difficulty follows eCash mainnet's rule. Blocks 1 to 287 keep genesis's (0.28), block 288 starts the rule at
-      1.4255, and from then on it changes every 288 blocks, by a seventh of the way to the rate the last 288 blocks show.
+      The difficulty follows eCash mainnet's rules. Blocks 1 to 287 keep genesis's (0.28), block 288 starts the 288-block
+      rule at 1.4255, and from then on it changes every 288 blocks, by a seventh of the way to the rate the last 288 blocks
+      show<ng-container *ngIf="(asertHeight$ | async) as asertHeight; else ruleOnly">, up to block {{ asertHeight - 1 }}.
+      From block {{ asertHeight }} eCash's ASERT sets every block's difficulty: half or double for every two days the
+      chain runs behind or ahead of 10-minute blocks, counted from block {{ asertHeight - 2 }}.</ng-container><ng-template #ruleOnly>.</ng-template>
     </p>
   </div>
 
