@@ -746,7 +746,18 @@ class DifficultyAdjustmentApi {
     // easynet: above the ASERT anchor the difficulty is set every block; say so instead of a 2016-block estimate
     if (nextRule === 'asert') {
       if (!this.asertAnchor || this.asertAnchor.height !== anchorHeight || Date.now() - this.asertLoadedAt > 600_000) {
-        void this.$loadAsertAnchor(anchorHeight);
+        // the anchor and its parent are usually among the recent blocks (always with the anchor as the tip, when the
+        // next block is ASERT's first): take them from there at once, else read them from the node for the next call
+        const anchorBlock = blocksCache.find((b) => b.height === anchorHeight);
+        const parentBlock = blocksCache.find((b) => b.height === anchorHeight - 1);
+        const powLimitBits = this.powLimitBits ?? (config.MEMPOOL.ASERT_POW_LIMIT_BITS || null);
+        if (anchorBlock && parentBlock && powLimitBits !== null && anchorBlock.previousblockhash === parentBlock.id) {
+          this.powLimitBits = powLimitBits;
+          this.asertAnchor = { height: anchorHeight, hash: anchorBlock.id, bits: anchorBlock.bits, parentTime: parentBlock.timestamp, powLimitBits };
+          this.asertLoadedAt = Date.now();
+        } else {
+          void this.$loadAsertAnchor(anchorHeight);
+        }
       }
       if (this.asertAnchor?.height === anchorHeight) {
         da.asert = calcAsert(this.asertAnchor, config.MEMPOOL.ASERT_HALF_LIFE, recent, retargetOnly ? 0 : retargetHeight);
